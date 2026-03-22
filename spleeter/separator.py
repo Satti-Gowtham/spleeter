@@ -23,13 +23,14 @@ from typing import Any, Dict, Generator, List, Optional
 # pyright: reportMissingImports=false
 # pylint: disable=import-error
 import numpy as np
-import tensorflow as tf  # type: ignore
+import tensorflow as tf
+tf.compat.v1.disable_eager_execution()  # type: ignore
 
 from . import SpleeterError
 from .audio import Codec
 from .audio.adapter import AudioAdapter
 from .audio.convertor import to_stereo
-from .model import EstimatorSpecBuilder, InputProviderFactory, model_fn
+from .model import EstimatorSpecBuilder, InputProviderFactory
 from .model.provider import ModelProvider
 from .types import AudioDescriptor
 from .utils.configuration import load_configuration
@@ -40,34 +41,6 @@ __email__ = "spleeter@deezer.com"
 __author__ = "Deezer Research"
 __license__ = "MIT License"
 
-
-def create_estimator(params: Dict, MWF: bool) -> tf.Tensor:
-    """
-    Initialize tensorflow estimator that will perform separation
-
-    Parameters:
-        params (Dict):
-            A dictionary of parameters for building the model
-        MWF (bool):
-            Wiener filter enabled?
-
-    Returns:
-        tf.Tensor:
-            A tensorflow estimator
-    """
-    # Load model.
-    provider: ModelProvider = ModelProvider.default()
-    params["model_dir"] = provider.get(params["model_dir"])
-    params["MWF"] = MWF
-    # Setup config
-    session_config = tf.compat.v1.ConfigProto()
-    session_config.gpu_options.per_process_gpu_memory_fraction = 0.7
-    config = tf.estimator.RunConfig(session_config=session_config)
-    # Setup estimator
-    estimator = tf.estimator.Estimator(
-        model_fn=model_fn, model_dir=params["model_dir"], params=params, config=config
-    )
-    return estimator
 
 
 class Separator(object):
@@ -107,23 +80,6 @@ class Separator(object):
         self._tasks: List = []
         self.estimator = None
 
-    def _get_prediction_generator(self, data: dict) -> Generator:
-        """
-        Lazy loading access method for internal prediction generator
-        returned by the predict method of a tensorflow estimator.
-
-        Returns:
-            Generator:
-                Generator of prediction.
-        """
-        if not self.estimator:
-            self.estimator = create_estimator(self._params, self._MWF)
-
-        def get_dataset():
-            return tf.data.Dataset.from_tensors(data)
-
-        return self.estimator.predict(get_dataset, yield_single_examples=False)
-
     def join(self, timeout: int = 200) -> None:
         """
         Wait for all pending tasks to be finished.
@@ -139,28 +95,40 @@ class Separator(object):
 
     def _get_input_provider(self):
         if self._input_provider is None:
-            self._input_provider = InputProviderFactory.get(self._params)
+            with self._tf_graph.as_default():
+                self._input_provider = InputProviderFactory.get(self._params)
         return self._input_provider
 
     def _get_features(self):
         if self._features is None:
-            provider = self._get_input_provider()
-            self._features = provider.get_input_dict_placeholders()
+            with self._tf_graph.as_default():
+                provider = self._get_input_provider()
+                self._features = provider.get_input_dict_placeholders()
         return self._features
 
     def _get_builder(self):
         if self._builder is None:
-            self._builder = EstimatorSpecBuilder(self._get_features(), self._params)
+            with self._tf_graph.as_default():
+                self._builder = EstimatorSpecBuilder(self._get_features(), self._params)
         return self._builder
 
     def _get_session(self):
+        """
+        Lazily gets tf session.
+
+        Returns:
+            tf.compat.v1.Session:
+                TF session.
+        """
         if self._session is None:
-            saver = tf.compat.v1.train.Saver()
-            provider = ModelProvider.default()
-            model_directory: str = provider.get(self._params["model_dir"])
-            latest_checkpoint = tf.train.latest_checkpoint(model_directory)
-            self._session = tf.compat.v1.Session()
-            saver.restore(self._session, latest_checkpoint)
+            with self._tf_graph.as_default():
+                provider = ModelProvider.default()
+                model_directory: str = provider.get(self._params["model_dir"])
+                latest_checkpoint = tf.train.latest_checkpoint(model_directory)
+
+                saver = tf.compat.v1.train.Saver()
+                self._session = tf.compat.v1.Session(graph=self._tf_graph)
+                saver.restore(self._session, latest_checkpoint)
         return self._session
 
     def _separate_tensorflow(
@@ -182,11 +150,18 @@ class Separator(object):
         """
         if not waveform.shape[-1] == 2:
             waveform = to_stereo(waveform)
-        prediction_generator = self._get_prediction_generator(
-            {"waveform": waveform, "audio_id": np.array(audio_descriptor)}
-        )
-        # NOTE: perform separation.
-        prediction = next(prediction_generator)
+
+        with self._tf_graph.as_default():
+            features = self._get_features()
+            outputs = self._get_builder().outputs
+            session = self._get_session()
+
+            feed_dict = {
+                features["waveform"]: waveform,
+                features["audio_id"]: np.array(audio_descriptor)
+            }
+
+            prediction = session.run(outputs, feed_dict=feed_dict)
         prediction.pop("audio_id")
         return prediction
 

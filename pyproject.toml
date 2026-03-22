@@ -25,6 +25,8 @@ classifiers = [
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: Implementation :: CPython",
     "Topic :: Artistic Software",
@@ -45,40 +47,32 @@ packages = [ { include = "spleeter" } ]
 include = ["LICENSE", "spleeter/resources/*.json"]
 
 [tool.poetry.dependencies]
-python = ">=3.8,<3.12"
-ffmpeg-python = "^0.2.0"
-httpx = {extras = ["http2"], version = "^0.19.0"}
-typer = "^0.3.2"
-musdb = {version = "^0.4.0", optional = true}
-museval = {version = "^0.4.0", optional = true}
-tensorflow-io-gcs-filesystem = "0.32.0"
-tensorflow = "2.12.1"
-pandas = "^1.3.0"
-norbert = "^0.2.1"
-numpy = "<2.0.0"
+python = ">=3.9,<3.14"
+ffmpeg-python = ">=0.2.0"
+httpx = {extras = ["http2"], version = ">=0.19.0"}
+tf-keras = ">=2.16.0"
+typer = ">=0.3.2"
+tensorflow = ">=2.12.1"
+norbert = ">=0.2.1"
+numpy = ">=1.19.2"
 
 [tool.poetry.dev-dependencies]
-pytest = "^6.2.1"
-isort = "^5.7.0"
-black = "^21.7b0"
-mypy = ">0.790,<1.0"
-flake8 = "^5.0.0"
-pytest-forked = "^1.3.0"
-musdb = "^0.4.0"
-museval = "^0.4.0"
+pytest = ">=6.2.1"
+isort = ">=5.7.0"
+black = ">=21.7b0"
+mypy = ">=0.790"
+flake8 = ">=5.0.0"
 
 [tool.poetry.scripts]
 spleeter = 'spleeter.__main__:entrypoint'
 
-[tool.poetry.extras]
-evaluation = ["musdb", "museval"]
 
 [tool.isort]
 profile = "black"
 multi_line_output = 3
 
 [tool.pytest.ini_options]
-addopts = "-W ignore::FutureWarning -W ignore::DeprecationWarning -vv --forked"
+addopts = "-W ignore::FutureWarning -W ignore::DeprecationWarning -vv"
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]

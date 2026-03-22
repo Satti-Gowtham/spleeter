@@ -18,6 +18,11 @@ __author__ = "Deezer Research"
 __license__ = "MIT License"
 
 
+# Make sure to set TF_USE_LEGACY_KERAS before importing tensorflow 
+# to avoid complete deadlock with Keras 3 in tf.compat.v1 graph mode
+import os
+os.environ["TF_USE_LEGACY_KERAS"] = "1"
+
 class SpleeterError(Exception):
     """Custom exception for Spleeter related error."""
 
